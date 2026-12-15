@@ -27,19 +27,22 @@ jobs:
       DATABASE_URL: postgresql://taskboard:taskboard@localhost:5432/taskboard
       JWT_SECRET: ci-only-secret-used-nowhere-else
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+
       - run: npm ci
       - run: npm run generate
       - run: npm run migrate:deploy -w server
       - run: npm run typecheck
-      - run: npm test            # Vitest (API) + Vitest/RTL (React)
+      - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e         # Playwright against the built app
+      - run: npm run e2e
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -51,9 +54,11 @@ jobs:
     # Proves the production image builds. Render builds its own copy from the same Dockerfile.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
         with:
           context: .
           push: false
