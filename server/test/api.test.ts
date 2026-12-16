@@ -69,3 +69,59 @@ describe("tasks", () => {
     await bob.delete(`/api/tasks/${task.id}`).expect(404);
   });
 });
+
+describe("labels", () => {
+  it("normalises labels: trims, lower-cases, de-duplicates", async () => {
+    const agent = await signUp();
+    const res = await agent.post("/api/tasks").send({ title: "Tag me", labels: ["Bug ", "bug", "URGENT"] }).expect(201);
+    expect(res.body.labels).toEqual(["bug", "urgent"]);
+    const edited = await agent.patch(`/api/tasks/${res.body.id}`).send({ labels: ["docs"] }).expect(200);
+    expect(edited.body.labels).toEqual(["docs"]);
+  });
+
+  it("rejects more than five labels", async () => {
+    const agent = await signUp();
+    const labels = ["a", "b", "c", "d", "e", "f"];
+    await agent.post("/api/tasks").send({ title: "Too many", labels }).expect(400);
+  });
+
+  it("edits title and description in place", async () => {
+    const agent = await signUp();
+    const { body } = await agent.post("/api/tasks").send({ title: "Old" }).expect(201);
+    const edited = await agent.patch(`/api/tasks/${body.id}`).send({ title: "New", description: "More detail" }).expect(200);
+    expect(edited.body).toMatchObject({ title: "New", description: "More detail" });
+  });
+});
+
+describe("checklist", () => {
+  it("adds, ticks, lists and removes items; deleting the task removes them", async () => {
+    const agent = await signUp();
+    const task = (await agent.post("/api/tasks").send({ title: "Release" }).expect(201)).body;
+
+    const item = (await agent.post(`/api/tasks/${task.id}/subtasks`).send({ title: "Write changelog" }).expect(201)).body;
+    expect(item.done).toBe(false);
+    await agent.patch(`/api/tasks/${task.id}/subtasks/${item.id}`).send({ done: true }).expect(200);
+
+    const list = (await agent.get("/api/tasks").expect(200)).body;
+    expect(list[0].subtasks).toEqual([expect.objectContaining({ title: "Write changelog", done: true })]);
+
+    await agent.delete(`/api/tasks/${task.id}/subtasks/${item.id}`).expect(204);
+    expect((await agent.get("/api/tasks")).body[0].subtasks).toHaveLength(0);
+
+    await agent.post(`/api/tasks/${task.id}/subtasks`).send({ title: "Again" }).expect(201);
+    await agent.delete(`/api/tasks/${task.id}`).expect(204);
+    expect(await prisma.subtask.count()).toBe(0);
+  });
+
+  it("validates items and keeps them private to the owner", async () => {
+    const ada = await signUp("ada@example.com");
+    const bob = await signUp("bob@example.com");
+    const task = (await ada.post("/api/tasks").send({ title: "Private" }).expect(201)).body;
+    await ada.post(`/api/tasks/${task.id}/subtasks`).send({ title: "  " }).expect(400);
+    const item = (await ada.post(`/api/tasks/${task.id}/subtasks`).send({ title: "Secret step" }).expect(201)).body;
+
+    await bob.post(`/api/tasks/${task.id}/subtasks`).send({ title: "Intruder" }).expect(404);
+    await bob.patch(`/api/tasks/${task.id}/subtasks/${item.id}`).send({ done: true }).expect(404);
+    await bob.delete(`/api/tasks/${task.id}/subtasks/${item.id}`).expect(404);
+  });
+});
