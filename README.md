@@ -1,5 +1,8 @@
 # Taskboard
 
+A small but complete full-stack app: sign up, sign in, and manage tasks on a three-column board.
+Built to be **deployed for $0** from a personal GitHub account.
+
 | Layer | Choice | Why |
 |---|---|---|
 | UI | React 18 + Vite, React Hook Form + Zod, TanStack Query | Typed forms, cached server state, optimistic moves |
@@ -32,6 +35,27 @@ GitHub push ─▶ Actions: typecheck ▶ unit tests ▶ build ▶ Playwright �
 * **Docker: used.** Docker is free; Render builds our `Dockerfile` for free; GitHub Actions also builds it to
   prove it works. For local development you only need Docker for Postgres (optional).
 
+## Features
+
+* **Accounts**: register, sign in, sign out (JWT in an httpOnly cookie).
+* **Board**: three columns (To do / In progress / Done). Move cards by **dragging the ⠿ handle** or with the card's
+  Status menu (the menu is the keyboard- and screen-reader-friendly route).
+* **Edit in place**: the *Edit* button turns a card into a form for title, details and labels.
+* **Labels**: up to 5 per task, comma-separated; trimmed, lower-cased and de-duplicated (`"Bug, bug, URGENT"` becomes `bug, urgent`).
+* **Checklist**: each task has its own items (max 30) with a progress bar; tick, add and remove them.
+* **Dark mode**: follows your OS the first time, then remembers your choice (☾ / ☀ button).
+
+### API
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/auth/register`, `/login`, `/logout` | session |
+| GET | `/api/auth/me` | current user |
+| GET / POST | `/api/tasks` | list (with checklist items) / create |
+| PATCH / DELETE | `/api/tasks/:id` | edit title, details, status, labels / delete |
+| POST | `/api/tasks/:id/subtasks` | add a checklist item |
+| PATCH / DELETE | `/api/tasks/:id/subtasks/:subId` | tick or rename / remove an item |
+
 ## Project layout
 
 ```
@@ -40,14 +64,18 @@ server/
   prisma/              schema.prisma + SQL migrations
   src/env.ts           validates environment variables at boot
   src/auth.ts          register / login / logout / me + requireAuth middleware
-  src/tasks.ts         CRUD, every query scoped to the signed-in user
+  src/tasks.ts         tasks + checklist CRUD, every query scoped to the signed-in user
   src/app.ts           middleware, routes, error handler, static file serving
   test/api.test.ts     Vitest + Supertest against a real Postgres
 client/src/
   api.ts               the only file that calls fetch
+  useTaskActions.ts    TanStack Query mutations with optimistic updates + rollback
   AuthForm.tsx         React Hook Form + Zod login/register
-  Board.tsx            TanStack Query list + create/move/delete (optimistic move)
-  AuthForm.test.tsx    Vitest + React Testing Library
+  Board.tsx            columns (drop targets) + new-task form
+  TaskCard.tsx         one card: drag handle, edit-in-place form, labels, status menu
+  Checklist.tsx        checklist items + progress bar
+  theme.ts, ThemeToggle.tsx   dark mode (saved choice, else OS setting)
+  *.test.tsx           Vitest + React Testing Library
 e2e/board.spec.ts      Playwright: the whole journey in a real browser
 Dockerfile             multi-stage production image
 .github/workflows/ci.yml
@@ -87,13 +115,24 @@ gets a 404, not a 403, so ids can't be probed. `api.test.ts` proves it.
 **Validation, twice.** `shared/schemas.ts` feeds React Hook Form in the browser (instant feedback) and the API
 (the real gatekeeper, since clients can be bypassed). Invalid API input returns `400` with `fieldErrors`.
 
-**TanStack Query.** `["me"]` holds the session, `["tasks"]` holds the board. Creating or deleting invalidates the
-list; moving a card **updates the cache immediately and rolls back if the server rejects it** (`onMutate`/`onError`).
+**TanStack Query.** `["me"]` holds the session, `["tasks"]` holds the board (each task includes its checklist).
+`useTaskActions.ts` wraps every mutation: moving, editing, deleting, ticking or removing a checklist item **updates the cache
+immediately and rolls back if the server rejects it** (`onMutate` / `onError`), then re-fetches so the cache matches the server.
+
+**Drag and drop.** `@dnd-kit/core`: each card's handle is a draggable, each column a droppable. Dropping on a different column
+runs the same `update` mutation as the Status menu. A 6px activation distance keeps plain clicks from becoming drags.
+
+**Labels and checklist data.** Labels are a Postgres `text[]` column on `Task`. Checklist items are their own `Subtask` table
+(`ON DELETE CASCADE`, so deleting a task removes its items). Item routes check ownership of the parent task first.
+
+**Dark mode.** All colours are CSS variables; `theme.ts` sets `data-theme` on `<html>` before React renders, so there's no flash.
 
 **One origin.** In production Express serves `client/dist`, so no CORS and cookies "just work". In development Vite proxies `/api` to Express to mimic that.
 
 **Migrations.** The container runs `prisma migrate deploy` before starting, so each deploy brings the schema up to date.
 Change the schema locally with `npm run migrate:dev -w server -- --name what_changed` and commit the new folder.
+After pulling an update that adds a migration (like `0002_labels_subtasks`), run `npm install`, `npm run generate`
+and `npm run migrate:deploy -w server` locally. In production the container applies it on the next deploy.
 
 ## Deploy for free
 
@@ -139,7 +178,7 @@ Pull requests run `test` and `docker` but never deploy.
   (the UI shows an error with "give it a minute" if the first request times out). Good enough for a portfolio piece.
 * **Secrets.** `server/.env` is git-ignored. Never commit real `DATABASE_URL` or `JWT_SECRET` values.
 * **Dependency audit.** `npm audit` currently flags the Zod 3 line (memory use when validating very large constrained
-  arrays, which this app never does) and transitive packages inside Prisma's CLI (dev tooling, not in the request path).
+  arrays; the labels array is validated, but request bodies are capped at 10 kB, which keeps it small) and transitive packages inside Prisma's CLI (dev tooling, not in the request path).
   Moving to Zod 4 and a newer Prisma major is the way to clear them, and would also need `@hookform/resolvers` 5 and Prisma config changes.
 * **Not verified in my sandbox:** the real-Postgres API tests, Playwright and the Docker build could not run there
   (no access to Prisma's engine download host or Docker). The client tests, build and an in-memory run of the Express layer did pass.
