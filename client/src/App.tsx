@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import AuthForm from "./AuthForm";
 import Board from "./Board";
+import ThemeToggle from "./ThemeToggle";
 
 export default function App() {
   const qc = useQueryClient();
@@ -23,6 +24,7 @@ export default function App() {
       <header className="top">
         <h1>Taskboard</h1>
         <span>{me.data.email}</span>
+        <ThemeToggle />
         <button onClick={() => logout.mutate()}>Sign out</button>
       </header>
       <Board />
