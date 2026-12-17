@@ -1,7 +1,17 @@
 import type { Credentials, Status } from "../../shared/schemas";
 
 export type User = { id: string; email: string };
-export type Task = { id: string; title: string; description: string; status: Status; createdAt: string };
+export type Subtask = { id: string; title: string; done: boolean };
+export type Task = {
+  id: string;
+  title: string;
+  description: string;
+  status: Status;
+  labels: string[];
+  subtasks: Subtask[];
+  createdAt: string;
+};
+export type TaskPatch = Partial<Pick<Task, "title" | "description" | "status" | "labels">>;
 
 export class ApiError extends Error {
   constructor(
@@ -37,9 +47,14 @@ export const api = {
   login: (c: Credentials) => request<User>("/auth/login", json("POST", c)),
   register: (c: Credentials) => request<User>("/auth/register", json("POST", c)),
   logout: () => request<void>("/auth/logout", json("POST")),
+
   tasks: () => request<Task[]>("/tasks"),
-  createTask: (t: { title: string; description: string }) => request<Task>("/tasks", json("POST", t)),
-  updateTask: (id: string, patch: Partial<Pick<Task, "title" | "description" | "status">>) =>
-    request<Task>(`/tasks/${id}`, json("PATCH", patch)),
+  createTask: (t: { title: string; description: string; labels: string[] }) => request<Task>("/tasks", json("POST", t)),
+  updateTask: (id: string, patch: TaskPatch) => request<Task>(`/tasks/${id}`, json("PATCH", patch)),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, json("DELETE")),
+
+  addSubtask: (taskId: string, title: string) => request<Subtask>(`/tasks/${taskId}/subtasks`, json("POST", { title })),
+  updateSubtask: (taskId: string, id: string, patch: { title?: string; done?: boolean }) =>
+    request<Subtask>(`/tasks/${taskId}/subtasks/${id}`, json("PATCH", patch)),
+  deleteSubtask: (taskId: string, id: string) => request<void>(`/tasks/${taskId}/subtasks/${id}`, json("DELETE")),
 };
