@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { credentialsSchema, type Credentials } from "../../shared/schemas";
 import { api, ApiError } from "./api";
+import ThemeToggle from "./ThemeToggle";
 
 export default function AuthForm() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -25,7 +26,10 @@ export default function AuthForm() {
 
   return (
     <main className="auth">
-      <h1>Taskboard</h1>
+      <div className="auth-head">
+        <h1>Taskboard</h1>
+        <ThemeToggle />
+      </div>
       {/* noValidate: let Zod produce the messages instead of the browser's built-in bubbles */}
       <form noValidate onSubmit={handleSubmit((values) => submit.mutate(values))}>
         <label htmlFor="email">Email</label>
