@@ -8,10 +8,13 @@ export type Task = {
   description: string;
   status: Status;
   labels: string[];
+  position: number;
+  dueDate: string | null; // "YYYY-MM-DD"
   subtasks: Subtask[];
   createdAt: string;
 };
-export type TaskPatch = Partial<Pick<Task, "title" | "description" | "status" | "labels">>;
+export type TaskPatch = Partial<Pick<Task, "title" | "description" | "labels" | "dueDate">>;
+export type Providers = { google: boolean; github: boolean };
 
 export class ApiError extends Error {
   constructor(
@@ -48,8 +51,13 @@ export const api = {
   register: (c: Credentials) => request<User>("/auth/register", json("POST", c)),
   logout: () => request<void>("/auth/logout", json("POST")),
 
+  // Which "Continue with ..." buttons to show. Best effort: no buttons is a fine fallback.
+  providers: () => request<Providers>("/auth/providers").catch((): Providers => ({ google: false, github: false })),
+
   tasks: () => request<Task[]>("/tasks"),
-  createTask: (t: { title: string; description: string; labels: string[] }) => request<Task>("/tasks", json("POST", t)),
+  createTask: (t: { title: string; description: string; labels: string[]; dueDate: string | null }) =>
+    request<Task>("/tasks", json("POST", t)),
+  moveTask: (id: string, to: { status: Status; index: number }) => request<void>(`/tasks/${id}/move`, json("PATCH", to)),
   updateTask: (id: string, patch: TaskPatch) => request<Task>(`/tasks/${id}`, json("PATCH", patch)),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, json("DELETE")),
 

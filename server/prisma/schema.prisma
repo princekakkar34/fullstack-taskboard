@@ -16,9 +16,23 @@ enum TaskStatus {
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
-  passwordHash String
+  passwordHash String? // null for accounts created through Google / GitHub
+  emailVerified Boolean @default(false) // true once a provider has verified the address
   createdAt    DateTime @default(now())
   tasks        Task[]
+  accounts     OAuthAccount[]
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  provider          String // "google" | "github"
+  providerAccountId String // the provider's stable id for the person (not the email)
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
 }
 
 model Task {
@@ -27,6 +41,8 @@ model Task {
   description String     @default("")
   status      TaskStatus @default(TODO)
   labels      String[]   @default([])
+  position    Int        @default(0) // order within its column (0 = top)
+  dueDate     DateTime?  @db.Date
   subtasks    Subtask[]
   userId      String
   user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)

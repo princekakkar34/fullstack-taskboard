@@ -24,6 +24,13 @@ export const labelsFromText = (text: string) => [
 ];
 export const labelsToText = (labels: string[]) => labels.join(", ");
 
+// ---- due dates: "YYYY-MM-DD" strings end to end (stored in Postgres as a DATE, so no time zones involved) ----
+export const isValidIsoDate = (s: string) => {
+  const d = new Date(`${s}T00:00:00.000Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
+const isoDate = z.string().refine(isValidIsoDate, "Use a valid date");
+
 // ---- tasks ----
 const title = z.string().trim().min(1, "Give the task a title").max(120, "Keep the title under 120 characters");
 const description = z.string().trim().max(1000, "Keep the description under 1000 characters");
@@ -32,16 +39,20 @@ export const taskCreateSchema = z.object({
   title,
   description: description.default(""),
   labels: labelsSchema.default([]),
+  dueDate: isoDate.nullable().default(null),
 });
 
 export const taskUpdateSchema = z
   .object({
     title: title.optional(),
     description: description.optional(),
-    status: statusSchema.optional(),
     labels: labelsSchema.optional(),
+    dueDate: isoDate.nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
+/** Moving a card: target column and the position it should take there (0 = top). */
+export const moveSchema = z.object({ status: statusSchema, index: z.number().int().min(0).max(10_000) });
 
 /** What the create/edit form edits. Labels are one comma-separated text box. */
 export const taskFormSchema = z.object({
@@ -57,6 +68,7 @@ export const taskFormSchema = z.object({
       },
       `Up to ${MAX_LABELS} labels, ${MAX_LABEL_LENGTH} characters each, separated by commas`,
     ),
+  dueDate: z.string().default("").refine((v) => v === "" || isValidIsoDate(v), "Use a valid date"),
 });
 
 // ---- checklist items ----

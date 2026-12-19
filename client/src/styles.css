@@ -81,3 +81,25 @@ label { display: block; font-size: .85rem; color: var(--muted); margin: .75rem 0
 .add-item .error { flex-basis: 100%; margin: 0; }
 
 .edit label:first-child { margin-top: 0; }
+
+/* ---- search, due dates, ordering, sign-in buttons ---- */
+.toolbar { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.toolbar input { max-width: 26rem; }
+.toolbar p { margin: 0; color: var(--muted); font-size: .9rem; }
+.new { grid-template-columns: 1.2fr 1.4fr 1fr 9.5rem auto; }
+@media (max-width: 60rem) { .new { grid-template-columns: 1fr 1fr; } .new button { grid-column: 1 / -1; margin-top: 0; } }
+@media (max-width: 40rem) { .new { grid-template-columns: 1fr; } }
+
+.due { display: inline-block; margin-top: .4rem; font-size: .8rem; color: var(--muted); }
+.due.today { color: var(--doing); font-weight: 600; }
+.due.overdue { color: var(--danger); font-weight: 600; }
+.actions { flex-wrap: wrap; align-items: center; }
+.move { display: inline-flex; gap: .25rem; }
+.move button { padding: .3rem .55rem; }
+.handle:disabled, .move button:disabled { opacity: .35; cursor: not-allowed; }
+
+.oauth { display: grid; gap: .5rem; margin-top: 1rem; }
+.btn { display: block; text-align: center; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); text-decoration: none; }
+.btn:hover { border-color: var(--accent); }
+.or { text-align: center; color: var(--muted); font-size: .85rem; margin: .25rem 0 -.5rem; }
+.banner { background: var(--panel); border: 1px solid var(--danger); border-radius: 6px; padding: .6rem .8rem; }

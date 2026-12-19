@@ -37,22 +37,28 @@ GitHub push ─▶ Actions: typecheck ▶ unit tests ▶ build ▶ Playwright �
 
 ## Features
 
-* **Accounts**: register, sign in, sign out (JWT in an httpOnly cookie).
-* **Board**: three columns (To do / In progress / Done). Move cards by **dragging the ⠿ handle** or with the card's
-  Status menu (the menu is the keyboard- and screen-reader-friendly route).
-* **Edit in place**: the *Edit* button turns a card into a form for title, details and labels.
-* **Labels**: up to 5 per task, comma-separated; trimmed, lower-cased and de-duplicated (`"Bug, bug, URGENT"` becomes `bug, urgent`).
-* **Checklist**: each task has its own items (max 30) with a progress bar; tick, add and remove them.
-* **Dark mode**: follows your OS the first time, then remembers your choice (☾ / ☀ button).
+* **Accounts**: email + password, or **Continue with Google / GitHub** (optional, see below). JWT in an httpOnly cookie.
+* **Board**: three columns (To do / In progress / Done). **Drag the ⠿ handle** to reorder within a column or move to another
+  one; the ↑ ↓ buttons and the Status menu do the same from the keyboard. Order is saved.
+* **Due dates**: pick a date on any task; overdue and due-today tasks are highlighted (finished tasks never are).
+* **Search**: filters by title, details, labels and checklist items; every word must match. The query lives in the URL
+  (`?q=`), so a filtered board survives a reload. Reordering is paused while a search is active.
+* **Edit in place**: the *Edit* button turns a card into a form for title, details, labels and due date.
+* **Labels**: up to 5 per task, comma-separated; trimmed, lower-cased, de-duplicated (`"Bug, bug, URGENT"` becomes `bug, urgent`).
+* **Checklist**: each task has its own items (max 30) with a progress bar.
+* **Dark mode**: follows your OS the first time, then remembers your choice (☾ / ☀).
 
 ### API
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/auth/register`, `/login`, `/logout` | session |
+| POST | `/api/auth/register`, `/login`, `/logout` | email + password session |
 | GET | `/api/auth/me` | current user |
-| GET / POST | `/api/tasks` | list (with checklist items) / create |
-| PATCH / DELETE | `/api/tasks/:id` | edit title, details, status, labels / delete |
+| GET | `/api/auth/providers` | which of Google / GitHub are configured |
+| GET | `/api/auth/oauth/:provider`, `/api/auth/oauth/:provider/callback` | start / finish "Continue with ..." |
+| GET / POST | `/api/tasks` | list (ordered, with checklist items) / create (bottom of To do) |
+| PATCH / DELETE | `/api/tasks/:id` | edit title, details, labels, due date / delete |
+| PATCH | `/api/tasks/:id/move` | `{ status, index }`: change column and/or position (re-numbers the column) |
 | POST | `/api/tasks/:id/subtasks` | add a checklist item |
 | PATCH / DELETE | `/api/tasks/:id/subtasks/:subId` | tick or rename / remove an item |
 
@@ -60,13 +66,17 @@ GitHub push ─▶ Actions: typecheck ▶ unit tests ▶ build ▶ Playwright �
 
 ```
 shared/schemas.ts      Zod schemas used by BOTH server and client (one source of truth for validation)
+shared/order.ts        insertAt(): the one reordering rule the server and the optimistic UI both use
 server/
   prisma/              schema.prisma + SQL migrations
   src/env.ts           validates environment variables at boot
-  src/auth.ts          register / login / logout / me + requireAuth middleware
+  src/session.ts       start a session (JWT cookie) + requireAuth, shared by both sign-in methods
+  src/auth.ts          register / login / logout / me / providers
+  src/oauth.ts         "Continue with Google / GitHub": authorization-code flow, state check, account linking
   src/tasks.ts         tasks + checklist CRUD, every query scoped to the signed-in user
   src/app.ts           middleware, routes, error handler, static file serving
-  test/api.test.ts     Vitest + Supertest against a real Postgres
+  test/api.test.ts     Vitest + Supertest against a real Postgres (auth, tasks, ordering, due dates, checklist)
+  test/oauth.test.ts   the OAuth flow with GitHub's servers faked
 client/src/
   api.ts               the only file that calls fetch
   useTaskActions.ts    TanStack Query mutations with optimistic updates + rollback
@@ -74,6 +84,8 @@ client/src/
   Board.tsx            columns (drop targets) + new-task form
   TaskCard.tsx         one card: drag handle, edit-in-place form, labels, status menu
   Checklist.tsx        checklist items + progress bar
+  order.ts             column order, optimistic move, "where did the drop land?" (pure, unit-tested)
+  dates.ts, search.ts  due-date state / formatting, search matching (pure, unit-tested)
   theme.ts, ThemeToggle.tsx   dark mode (saved choice, else OS setting)
   *.test.tsx           Vitest + React Testing Library
 e2e/board.spec.ts      Playwright: the whole journey in a real browser
@@ -102,6 +114,47 @@ npx playwright install chromium    # once
 npm run build && npm run e2e
 ```
 
+## Sign in with Google / GitHub (optional)
+
+The buttons only appear for providers you configure; with nothing set, the app is email + password only.
+You need a client ID and secret from each provider (free, no card). Redirect URLs are
+`<BASE_URL>/api/auth/oauth/<provider>/callback`, where `BASE_URL` is where your browser reaches the app
+(`http://localhost:5173` locally, your Render URL in production).
+
+**GitHub**
+1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App.
+2. Homepage URL: your `BASE_URL`. Authorization callback URL: `http://localhost:5173/api/auth/oauth/github/callback`.
+3. Generate a client secret. A GitHub OAuth App takes **one** callback URL, so make a second app for production
+   (callback `https://<your-service>.onrender.com/api/auth/oauth/github/callback`).
+
+**Google**
+1. Google Cloud Console → create a project → Google Auth Platform (the OAuth consent screen): app name, support email,
+   audience **External**.
+2. Credentials → Create credentials → OAuth client ID → Web application. Under Authorized redirect URIs add both
+   `http://localhost:5173/api/auth/oauth/google/callback` and `https://<your-service>.onrender.com/api/auth/oauth/google/callback`.
+3. This app asks only for the basic `openid email` scopes. Per Google's docs, apps in *Testing* status that request only
+   basic identity scopes can be used by any Google account, but visitors see a "testing" warning. Press **Publish app** to
+   remove it. No verification is needed for these scopes, though your app name and logo only show once brand verification is done.
+
+**Set the variables** (in `server/.env` locally, in the Render service's Environment tab in production):
+```
+BASE_URL=http://localhost:5173        # production: https://<your-service>.onrender.com  (required there)
+GITHUB_CLIENT_ID=...    GITHUB_CLIENT_SECRET=...
+GOOGLE_CLIENT_ID=...    GOOGLE_CLIENT_SECRET=...
+```
+Restart the server; the buttons show up on the sign-in page.
+
+**How it works and what it protects against**
+* `GET /api/auth/oauth/:provider` creates a random `state`, stores it in a 10-minute httpOnly cookie and redirects to the provider.
+* The callback only continues if the `state` in the URL matches that cookie (blocks forged "login CSRF" callbacks). The server then swaps
+  the `code` for a token **server to server** with the client secret, asks the provider for a *verified* email, and starts the same JWT cookie session as a password login.
+* The redirect URI comes from `BASE_URL`, never from request headers. Failures redirect to `/?auth_error=<fixed code>`, never echoing provider text.
+* **Account linking policy**: an email the provider has verified is linked to an existing account only if that account's email was
+  itself verified (i.e. created through a provider). A password account whose email was never verified is **not** taken over, because
+  otherwise someone could register your address with a password first and then inherit your Google sign-in. Those users see
+  "That email already has a password account" and sign in with their password. Accounts created through a provider have no password.
+* Not done: PKCE (optional for a server-side client with a secret), and linking a provider from inside a signed-in session.
+
 ## How it works
 
 **Auth.** `POST /api/auth/register|login` verifies input with Zod, hashes passwords with bcrypt (cost 10),
@@ -127,12 +180,24 @@ runs the same `update` mutation as the Status menu. A 6px activation distance ke
 
 **Dark mode.** All colours are CSS variables; `theme.ts` sets `data-theme` on `<html>` before React renders, so there's no flash.
 
+**Ordering.** Each task has an integer `position` within its column. `PATCH /tasks/:id/move` takes `{ status, index }`, inserts the task
+at that index in the target column and re-numbers the column 0..n in one transaction. The browser applies the same `insertAt` rule
+optimistically and rolls back on error. New tasks go to the bottom of To do. Due dates are a Postgres `DATE` and travel as `"YYYY-MM-DD"`
+strings, so there are no time-zone surprises; "overdue" is judged in the viewer's own time zone.
+
 **One origin.** In production Express serves `client/dist`, so no CORS and cookies "just work". In development Vite proxies `/api` to Express to mimic that.
 
-**Migrations.** The container runs `prisma migrate deploy` before starting, so each deploy brings the schema up to date.
-Change the schema locally with `npm run migrate:dev -w server -- --name what_changed` and commit the new folder.
-After pulling an update that adds a migration (like `0002_labels_subtasks`), run `npm install`, `npm run generate`
-and `npm run migrate:deploy -w server` locally. In production the container applies it on the next deploy.
+**Migrations.** The whole schema (users, provider accounts, tasks, checklist items) is one baseline migration,
+`server/prisma/migrations/0001_init`. The container runs `prisma migrate deploy` before starting, so every deploy brings the
+database up to date. From here on, change the schema with `npm run migrate:dev -w server -- --name what_changed` and commit the new
+folder; Prisma applies migrations in folder-name order and remembers which ones each database has already run.
+
+**Starting from a fresh database.** The baseline only works on an empty database (or one that already ran this exact `0001_init`).
+If a database ran the earlier multi-migration history, Prisma will report drift. Either create a new empty database
+(Neon: a new database or branch, then update `DATABASE_URL`), or wipe the old one, which **deletes all its data**:
+```bash
+cd server && npx prisma migrate reset
+```
 
 ## Deploy for free
 
@@ -155,6 +220,7 @@ Public repos get free Actions minutes; private repos have a monthly free allowan
 1. New → **Web Service** → connect your GitHub repo.
 2. Language/runtime: **Docker**. Instance type: **Free**. Health check path: `/api/health`.
 3. Environment variables: `DATABASE_URL` (from Neon) and `JWT_SECRET` (e.g. `openssl rand -base64 48`).
+   For Google/GitHub sign-in also set `BASE_URL` (your `https://<service>.onrender.com` address) and the client IDs/secrets from the section above.
 4. Create it. The first build takes a few minutes; the container applies migrations on start.
 5. In the service settings set **Auto-Deploy to Off** (Actions will deploy after tests pass) and copy the **Deploy Hook** URL.
 
