@@ -50,7 +50,7 @@ describe("tasks", () => {
     const created = await agent.post("/api/tasks").send({ title: "Ship it" }).expect(201);
     expect(created.body.status).toBe("TODO");
 
-    await agent.patch(`/api/tasks/${created.body.id}`).send({ status: "DONE" }).expect(200);
+    await agent.patch(`/api/tasks/${created.body.id}/move`).send({ status: "DONE", index: 0 }).expect(204);
     const list = await agent.get("/api/tasks").expect(200);
     expect(list.body).toHaveLength(1);
     expect(list.body[0].status).toBe("DONE");
@@ -65,7 +65,8 @@ describe("tasks", () => {
     const task = (await ada.post("/api/tasks").send({ title: "Private" }).expect(201)).body;
 
     expect((await bob.get("/api/tasks")).body).toHaveLength(0);
-    await bob.patch(`/api/tasks/${task.id}`).send({ status: "DONE" }).expect(404);
+    await bob.patch(`/api/tasks/${task.id}`).send({ title: "Hijacked" }).expect(404);
+    await bob.patch(`/api/tasks/${task.id}/move`).send({ status: "DONE", index: 0 }).expect(404);
     await bob.delete(`/api/tasks/${task.id}`).expect(404);
   });
 });
@@ -123,5 +124,71 @@ describe("checklist", () => {
     await bob.post(`/api/tasks/${task.id}/subtasks`).send({ title: "Intruder" }).expect(404);
     await bob.patch(`/api/tasks/${task.id}/subtasks/${item.id}`).send({ done: true }).expect(404);
     await bob.delete(`/api/tasks/${task.id}/subtasks/${item.id}`).expect(404);
+  });
+});
+
+describe("due dates", () => {
+  it("stores and returns YYYY-MM-DD, and can clear it", async () => {
+    const agent = await signUp();
+    const task = (await agent.post("/api/tasks").send({ title: "Pay rent", dueDate: "2026-12-31" }).expect(201)).body;
+    expect(task.dueDate).toBe("2026-12-31");
+    expect((await agent.get("/api/tasks")).body[0].dueDate).toBe("2026-12-31");
+
+    const moved = await agent.patch(`/api/tasks/${task.id}`).send({ dueDate: "2027-01-15" }).expect(200);
+    expect(moved.body.dueDate).toBe("2027-01-15");
+    const cleared = await agent.patch(`/api/tasks/${task.id}`).send({ dueDate: null }).expect(200);
+    expect(cleared.body.dueDate).toBeNull();
+  });
+
+  it("defaults to no due date and rejects impossible dates", async () => {
+    const agent = await signUp();
+    expect((await agent.post("/api/tasks").send({ title: "Whenever" }).expect(201)).body.dueDate).toBeNull();
+    await agent.post("/api/tasks").send({ title: "Bad", dueDate: "2026-02-30" }).expect(400);
+    await agent.post("/api/tasks").send({ title: "Bad", dueDate: "tomorrow" }).expect(400);
+  });
+});
+
+describe("ordering", () => {
+  const titles = async (agent: ReturnType<typeof request.agent>, status: string) =>
+    (await agent.get("/api/tasks")).body.filter((t: { status: string }) => t.status === status).map((t: { title: string }) => t.title);
+
+  async function threeTasks() {
+    const agent = await signUp();
+    const ids: Record<string, string> = {};
+    for (const title of ["A", "B", "C"]) ids[title] = (await agent.post("/api/tasks").send({ title }).expect(201)).body.id;
+    return { agent, ids };
+  }
+
+  it("puts new tasks at the bottom of To do", async () => {
+    const { agent } = await threeTasks();
+    expect(await titles(agent, "TODO")).toEqual(["A", "B", "C"]);
+  });
+
+  it("reorders within a column", async () => {
+    const { agent, ids } = await threeTasks();
+    await agent.patch(`/api/tasks/${ids.C}/move`).send({ status: "TODO", index: 0 }).expect(204);
+    expect(await titles(agent, "TODO")).toEqual(["C", "A", "B"]);
+    await agent.patch(`/api/tasks/${ids.A}/move`).send({ status: "TODO", index: 2 }).expect(204);
+    expect(await titles(agent, "TODO")).toEqual(["C", "B", "A"]);
+  });
+
+  it("moves between columns at a chosen position", async () => {
+    const { agent, ids } = await threeTasks();
+    await agent.patch(`/api/tasks/${ids.A}/move`).send({ status: "DONE", index: 0 }).expect(204);
+    await agent.patch(`/api/tasks/${ids.B}/move`).send({ status: "DONE", index: 0 }).expect(204);
+    expect(await titles(agent, "DONE")).toEqual(["B", "A"]);
+    expect(await titles(agent, "TODO")).toEqual(["C"]);
+    // an index past the end just means "bottom"
+    await agent.patch(`/api/tasks/${ids.C}/move`).send({ status: "DONE", index: 500 }).expect(204);
+    expect(await titles(agent, "DONE")).toEqual(["B", "A", "C"]);
+  });
+
+  it("validates input and only moves your own tasks", async () => {
+    const { agent, ids } = await threeTasks();
+    const bob = await signUp("bob@example.com");
+    await agent.patch(`/api/tasks/${ids.A}/move`).send({ status: "TODO", index: -1 }).expect(400);
+    await agent.patch(`/api/tasks/${ids.A}/move`).send({ status: "NOPE", index: 0 }).expect(400);
+    await bob.patch(`/api/tasks/${ids.A}/move`).send({ status: "DONE", index: 0 }).expect(404);
+    await agent.patch("/api/tasks/does-not-exist/move").send({ status: "DONE", index: 0 }).expect(404);
   });
 });

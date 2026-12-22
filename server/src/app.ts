@@ -5,9 +5,10 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { ZodError } from "zod";
-import { authRouter, requireAuth } from "./auth";
+import { authRouter } from "./auth";
 import { env } from "./env";
 import { HttpError } from "./http";
+import { requireAuth } from "./session";
 import { tasksRouter } from "./tasks";
 
 export function createApp() {

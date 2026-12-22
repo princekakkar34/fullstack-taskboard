@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { Status } from "../../shared/schemas";
 import { api, type Task, type TaskPatch } from "./api";
+import { applyMove } from "./order";
 
 const KEY = ["tasks"];
 
@@ -33,6 +35,11 @@ export function useTaskActions() {
     update: useOptimistic(
       ({ id, patch }: { id: string; patch: TaskPatch }) => api.updateTask(id, patch),
       (tasks, { id, patch }) => mapTask(tasks, id, (t) => ({ ...t, ...patch })),
+    ),
+    // Reorder or change column: the card jumps immediately; the server re-numbers the column.
+    move: useOptimistic(
+      ({ id, status, index }: { id: string; status: Status; index: number }) => api.moveTask(id, { status, index }),
+      (tasks, { id, status, index }) => applyMove(tasks, id, status, index),
     ),
     remove: useOptimistic(
       (id: string) => api.deleteTask(id),

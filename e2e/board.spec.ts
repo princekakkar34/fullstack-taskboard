@@ -83,3 +83,43 @@ test("dark mode is remembered", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("button", { name: "Switch to light mode" })).toBeVisible();
 });
+
+test("reorder within a column, due dates and search", async ({ page }) => {
+  await signUp(page);
+  for (const [title, due] of [["Alpha", "2020-01-01"], ["Bravo", ""], ["Charlie", ""]]) {
+    await page.getByLabel("Title", { exact: true }).fill(title);
+    if (due) await page.getByLabel("Due date", { exact: true }).fill(due);
+    await page.getByRole("button", { name: "Add task" }).click();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  }
+  const titles = page.getByRole("region", { name: "To do" }).getByRole("heading", { level: 3 });
+  await expect(titles).toHaveText(["Alpha", "Bravo", "Charlie"]);
+  await expect(page.getByText(/overdue/)).toBeVisible(); // Alpha's due date is long past
+
+  // arrow buttons (the keyboard-friendly route)
+  await page.getByRole("button", { name: "Move Charlie up" }).click();
+  await expect(titles).toHaveText(["Alpha", "Charlie", "Bravo"]);
+
+  // drag Bravo to just above Alpha
+  const from = (await page.getByRole("button", { name: "Drag Bravo" }).boundingBox())!;
+  const alpha = (await page.getByRole("heading", { name: "Alpha" }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(alpha.x + alpha.width / 2, alpha.y - 4, { steps: 20 });
+  await page.mouse.up();
+  await expect(titles).toHaveText(["Bravo", "Alpha", "Charlie"]);
+
+  // order is stored in Postgres
+  await page.reload();
+  await expect(titles).toHaveText(["Bravo", "Alpha", "Charlie"]);
+
+  // search filters, lives in the URL, and survives a reload
+  await page.getByRole("searchbox", { name: "Search tasks" }).fill("char");
+  await expect(titles).toHaveText(["Charlie"]);
+  await expect(page.getByText("1 of 3 tasks")).toBeVisible();
+  await expect(page).toHaveURL(/\?q=char/);
+  await page.reload();
+  await expect(titles).toHaveText(["Charlie"]);
+  await page.getByRole("searchbox", { name: "Search tasks" }).fill("");
+  await expect(titles).toHaveText(["Bravo", "Alpha", "Charlie"]);
+});
